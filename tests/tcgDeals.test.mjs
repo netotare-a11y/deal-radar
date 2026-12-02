@@ -74,5 +74,7 @@ test('TCG 알림도 NTFY 푸시 대상으로 포함돼 black_joker 태그로 전
     },
   });
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].init.headers['X-Tags'], 'black_joker,fire');
+  const body = JSON.parse(calls[0].init.body);
+  assert.deepEqual(body.tags, ['black_joker', 'fire']);
+  assert.equal(body.actions[0].label, '상품 열기');
 });

@@ -71,7 +71,11 @@ test('역방향 소싱 레이더: 크림 인기 상품이 29CM에 시세보다 �
     },
   });
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].init.headers['X-Tags'], 'moneybag,fire');
-  assert.match(calls[0].init.body, /예상 순수익/);
-  assert.match(calls[0].init.body, /체감/);
+  const body = JSON.parse(calls[0].init.body);
+  assert.deepEqual(body.tags, ['moneybag', 'fire']);
+  assert.match(body.message, /예상 순수익/);
+  assert.match(body.message, /체감/);
+  assert.equal(body.actions.length, 2);
+  assert.equal(body.actions[0].label, '상품 열기');
+  assert.equal(body.actions[1].label, '크림 시세');
 });

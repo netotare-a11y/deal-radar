@@ -100,7 +100,11 @@ test('ntfy 알림은 중복 제거·조용한 시간대·UTF-8 제목 인코딩�
     },
   });
   assert.equal(res.sent, 1);
-  assert.equal(calls[0].url, 'https://ntfy.sh/test-topic');
-  assert.match(calls[0].init.headers['X-Title'], /^=\?UTF-8\?B\?/);
-  assert.equal(calls[0].init.headers['X-Priority'], 'high');
+  assert.equal(calls[0].url, 'https://ntfy.sh/');
+  const body = JSON.parse(calls[0].init.body);
+  assert.equal(body.topic, 'test-topic');
+  assert.equal(body.priority, 4);
+  assert.equal(body.click, 'https://product.29cm.co.kr/catalog/1');
+  assert.equal(body.actions[0].label, '상품 열기');
+  assert.equal(body.actions[0].url, 'https://product.29cm.co.kr/catalog/1');
 });
