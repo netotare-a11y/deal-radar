@@ -115,10 +115,10 @@ export function calcArbitrage(deal, kreamItem, cfg = {}) {
   };
 }
 
-/** 수집된 의류 딜 목록에 크림 시세·순수익 정보를 붙인다. */
+/** 수집된 의류·TCG 딜 목록에 크림 시세·순수익 정보를 붙인다. */
 export function attachArbitrage(deals, hot, cfg = {}) {
   return (deals ?? []).map((deal) => {
-    if (deal.kind !== 'fashion' || deal.arbitrage) return deal;
+    if ((deal.kind !== 'fashion' && deal.kind !== 'tcg') || deal.arbitrage) return deal;
     const match = matchKreamItem(deal, hot);
     if (!match) return deal;
     const arb = calcArbitrage(deal, match, cfg);

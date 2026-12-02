@@ -6,6 +6,7 @@ import { isDealAlertable, isReleaseAlertable } from './notify/rules.mjs';
 import { pickNewFashionAlerts, sendNtfyFashionAlerts } from './notify/ntfy.mjs';
 import { collectRuliweb } from './sources/ruliweb.mjs';
 import { collectFashionDeals } from './sources/fashionDeals.mjs';
+import { collectTcgDeals, isTcgText } from './sources/tcgDeals.mjs';
 import { attachArbitrage, collectReverseSourcing } from './arbitrage.mjs';
 import { collectSibna } from './sources/sibna.mjs';
 import { collectSibnaKream } from './sources/sibnaKream.mjs';
@@ -61,24 +62,34 @@ async function main() {
   const siteUrl = resolveSiteUrl();
   const now = new Date();
 
+  // 윈도우 PowerShell로 넣은 비밀값은 앞에 BOM(﻿)이 붙어 있을 수 있어 떼어 낸다.
+  const envKey = (name) => (process.env[name] ?? '').replace(/^﻿/, '').trim();
+  const naverCreds = envKey('NAVER_SEARCH_ID') && envKey('NAVER_SEARCH_SECRET')
+    ? { id: envKey('NAVER_SEARCH_ID'), secret: envKey('NAVER_SEARCH_SECRET') } : null;
+
   const previous = await loadPreviousFeed(siteUrl);
-  const [ruliweb, fashion, sibna, sibnaKream, sibnaNews, shop] = await Promise.all([
+  const [ruliweb, fashion, tcg, sibna, sibnaKream, sibnaNews, shop] = await Promise.all([
     runSource('ruliweb', '루리웹 핫딜', () => collectRuliweb(now)),
     runSource('fashionDeals', '의류 파격 세일', () => collectFashionDeals(config, now)),
+    runSource('tcgDeals', 'TCG 카드(포켓몬·원피스·리프트바운드)', () => collectTcgDeals(config, { naverCreds, now })),
     runSource('sibna', 'today 발매정보', () => collectSibna(config, now)),
     runSource('sibnaKream', 'today 크림 랭킹', () => collectSibnaKream(previous?.sibnaKream, now)),
     runSource('sibnaNews', 'today 발매뉴스', () => collectSibnaNews(previous?.sibnaNews, now)),
     runSource('shopRestock', '공홈 재입고', () => collectShopRestock(config.shopRestock?.stores ?? [], previous?.shopRestock, now)),
   ]);
 
-  if (!sibna.data && !ruliweb.data && !fashion.data && !previous) {
+  if (!sibna.data && !ruliweb.data && !fashion.data && !tcg.data && !previous) {
     throw new Error('모든 소스 수집에 실패했고 직전 데이터도 없습니다.');
   }
 
   const watched = (item) => matchesAny(item.title, config.watchKeywords);
   const releases = sibna.data?.releases ?? previous?.releases ?? [];
-  const ruliwebDeals = ruliweb.data ?? previous?.deals?.filter((item) => !item.kind) ?? [];
+  const rawRuliwebDeals = ruliweb.data ?? previous?.deals?.filter((item) => !item.kind) ?? [];
+  const ruliwebDeals = rawRuliwebDeals.map((item) => (
+    isTcgText(item.title) ? { ...item, kind: 'tcg', category: 'TCG 카드' } : item
+  ));
   const rawFashionDeals = fashion.data?.deals ?? previous?.deals?.filter((item) => item.kind === 'fashion' && !item.reverse) ?? [];
+  const rawTcgDeals = tcg.data ?? previous?.deals?.filter((item) => item.kind === 'tcg' && !String(item.id).startsWith('ruliweb:')) ?? [];
   if (fashion.data?.errors?.length) fashion.status.error = `일부 실패: ${fashion.data.errors.join(', ')}`;
   // 날짜별 기록을 이어 가려면 실패해도 직전 기록을 유지해야 한다.
   const sibnaKreamData = sibnaKream.data ?? previous?.sibnaKream ?? null;
@@ -89,7 +100,7 @@ async function main() {
   // 품번·브랜드로 크림 시세 매칭 후 체감 매입가 기준 예상 순수익 계산 + 역방향 소싱 레이더
   const reverse = await runSource('reverseSourcing', '역방향 소싱(크림→29CM)', () => collectReverseSourcing(hot, config, now));
   const reverseDeals = reverse.data ?? previous?.deals?.filter((item) => item.reverse) ?? [];
-  const fashionWithArb = attachArbitrage(rawFashionDeals, hot, config.arbitrage);
+  const fashionWithArb = attachArbitrage([...rawTcgDeals, ...rawFashionDeals], hot, config.arbitrage);
   const seenReverseUrl = new Set(reverseDeals.map((d) => d.url));
   const deals = [...reverseDeals, ...fashionWithArb.filter((d) => !seenReverseUrl.has(d.url)), ...ruliwebDeals];
   const sourcing = {
@@ -115,10 +126,6 @@ async function main() {
   );
 
   // 이미 발매된 추천 상품의 재입고 소식(네이버 블로그·카페). 키가 없으면 건너뛴다.
-  // 윈도우 PowerShell로 넣은 비밀값은 앞에 BOM(﻿)이 붙어 있을 수 있어 떼어 낸다.
-  const envKey = (name) => (process.env[name] ?? '').replace(/^﻿/, '').trim();
-  const naverCreds = envKey('NAVER_SEARCH_ID') && envKey('NAVER_SEARCH_SECRET')
-    ? { id: envKey('NAVER_SEARCH_ID'), secret: envKey('NAVER_SEARCH_SECRET') } : null;
   const restockTargets = [...new Map([...sourcing.products, ...sourcing.budget].map((item) => [item.id, item])).values()];
   const naver = naverCreds
     ? await runSource('naverRestock', '네이버 재입고 소식', () => attachNaverRestock(restockTargets, { ...previous?.restockNews }, naverCreds, { now }))
@@ -165,7 +172,7 @@ async function main() {
     siteName: config.siteName,
     generatedAt: now.toISOString(),
     repo: process.env.GITHUB_REPOSITORY ?? '',
-    sources: [ruliweb.status, fashion.status, reverse.status, sibna.status, sibnaKream.status, sibnaNews.status, shop.status, ...(naverCreds ? [naver.status] : [])],
+    sources: [ruliweb.status, fashion.status, tcg.status, reverse.status, sibna.status, sibnaKream.status, sibnaNews.status, shop.status, ...(naverCreds ? [naver.status] : [])],
     // alert 는 안드로이드 앱이 알림을 띄울지 판단하는 값이다.
     releases: releasesOut,
     // KREAM 소싱 알림은 앱이 이미 읽는 deals 에 실어 보내고, 사이트 핫딜 목록에서는 뺀다.

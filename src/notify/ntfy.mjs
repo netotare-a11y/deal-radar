@@ -17,11 +17,11 @@ export function resolveNtfyUrl(topicOrUrl) {
   return `https://ntfy.sh/${encodeURIComponent(raw)}`;
 }
 
-/** 직전 피드에 없던 새 파격 세일·차익 알림 대상만 고른다. (순수익 높은 순 → 할인율 높은 순) */
+/** 직전 피드에 없던 새 파격 세일·차익·TCG 알림 대상만 고른다. (순수익 높은 순 → 할인율 높은 순) */
 export function pickNewFashionAlerts(deals, previousDeals = []) {
   const seen = new Set((previousDeals ?? []).map((d) => d.id));
   return (deals ?? [])
-    .filter((d) => d.kind === 'fashion' && d.alert && !seen.has(d.id))
+    .filter((d) => (d.kind === 'fashion' || d.kind === 'tcg') && d.alert && !seen.has(d.id))
     .sort((a, b) => (b.arbitrage?.expectedProfit ?? -Infinity) - (a.arbitrage?.expectedProfit ?? -Infinity)
       || (b.discountRate ?? 0) - (a.discountRate ?? 0));
 }
@@ -38,6 +38,16 @@ function formatDealMessage(deal) {
       body: `${deal.name}${codeText}\n매입가: ${arb.listedPrice.toLocaleString('ko-KR')}원${extraText}\n크림 시세: ${arb.kreamPrice.toLocaleString('ko-KR')}원 → 예상 순수익 ${profitText}\n구매: ${deal.url}\n크림: ${arb.kreamUrl}`,
       priority: 'high',
       tags: 'moneybag,fire',
+      click: deal.url,
+    };
+  }
+  if (deal.kind === 'tcg') {
+    const rate = deal.discountRate ? ` -${deal.discountRate}%` : '';
+    return {
+      title: `[딜레이더 TCG] ${deal.store}${rate}`,
+      body: `${deal.name}\n가격: ${deal.price || '상세 확인'}\n${deal.url}`,
+      priority: deal.best ? 'high' : 'default',
+      tags: 'black_joker,fire',
       click: deal.url,
     };
   }

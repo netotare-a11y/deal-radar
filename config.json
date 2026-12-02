@@ -7,8 +7,17 @@
   },
   "watchKeywords": [
     "나이키", "NIKE", "조던", "덩크", "아디다스", "뉴발란스", "살로몬",
-    "슈프림", "팔라스", "스투시", "포켓몬", "레고", "한정판"
+    "슈프림", "팔라스", "스투시", "포켓몬", "포켓몬카드", "원피스 카드", "원피스TCG",
+    "리프트바운드", "Riftbound", "로카나", "유희왕", "레고", "한정판"
   ],
+  "tcgDeals": {
+    "watchBoxes": [
+      { "series": "포켓몬 TCG", "query": "포켓몬 카드 부스터 박스", "mustInclude": ["포켓몬", "박스"], "minPrice": 25000, "maxPrice": 45000, "retailPrice": 45000, "limit": 3 },
+      { "series": "원피스 TCG", "query": "원피스 카드게임 부스터 박스", "mustInclude": ["원피스", "박스"], "minPrice": 35000, "maxPrice": 75000, "retailPrice": 72000, "limit": 3 },
+      { "series": "리프트바운드", "query": "리프트바운드 부스터 박스", "mustInclude": ["리프트바운드"], "minPrice": 50000, "maxPrice": 160000, "limit": 3 },
+      { "series": "로카나", "query": "디즈니 로카나 부스터 박스", "mustInclude": ["로카나", "박스"], "minPrice": 50000, "maxPrice": 140000, "limit": 2 }
+    ]
+  },
   "fashionDeals": {
     "minDiscountRate": 50,
     "minConsumerPrice": 30000,
