@@ -79,3 +79,16 @@ test('역방향 소싱 레이더: 크림 인기 상품이 29CM에 시세보다 �
   assert.equal(body.actions[0].label, '상품 열기');
   assert.equal(body.actions[1].label, '크림 시세');
 });
+
+test('오매칭 방지: 일반 단어만 겹치는 스파오 플리스는 고가 협업 상품과 매칭되지 않는다', () => {
+  const hot = [
+    { id: '8888', name: 'Spao x Collab Basic Fleece Zip Up', brand: 'Spao', price: 200000, kreamRank: 10 },
+  ];
+  const deal = {
+    id: 'ppomppu:1', kind: 'fashion', store: '네이버', brand: '스파오',
+    name: '[1+1][리사이클] 스파오 베이직 퍼플리스 집업', price: '43,050원',
+  };
+  assert.equal(matchKreamItem(deal, hot), null);
+  const nameOnlyArb = calcArbitrage(deal, { ...hot[0], matchType: 'name' }, { minProfit: 20000, minMarginPct: 15 });
+  assert.equal(nameOnlyArb, null);
+});

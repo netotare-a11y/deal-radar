@@ -460,7 +460,7 @@ function renderReleases() {
 }
 
 function renderDeals() {
-  const categories = ['전체', 'BEST', ...new Set(hotDeals().map((item) => item.category).filter(Boolean))];
+  const categories = [...new Set(['전체', 'BEST', '의류/패션', 'TCG 카드', ...hotDeals().map((item) => item.category).filter(Boolean)])];
   const items = hotDeals()
     .filter((item) => hasText(item.name, state.dealQuery))
     .filter((item) => state.dealCategory === '전체' || (state.dealCategory === 'BEST' ? item.best : item.category === state.dealCategory));

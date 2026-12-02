@@ -6,7 +6,10 @@ const IMG_29CM = 'https://img.29cm.co.kr';
 
 const IGNORE_CODES = new Set(['29CM', '100ML', '200ML', '300ML', '500ML', '100MM', '200MM', '24FW', '24SS', '25FW', '25SS', '26FW', '26SS', '27FW', '27SS']);
 const GENERIC_WORDS = new Set([
-  '남성', '여성', '공용', '유니섹스', '키즈', '정품', '국내', '해외', '직구', '무료배송', '할인', '특가',
+  '남성', '여성', '공용', '유니섹스', '키즈', '정품', '국내', '해외', '직구', '무료배송', '할인', '특가', '1+1',
+  '베이직', '집업', '플리스', '퍼플리스', '후리스', '하이브리드', '클라우드', '리사이클', '스탠다드', '에센셜',
+  '레귤러', '오버핏', '루즈핏', '슬림핏', '세미오버', 'basic', 'zip', 'zipup', 'fleece', 'hybrid', 'cloud',
+  'recycle', 'standard', 'essential', 'regular', 'oversized',
   '블랙', '화이트', '그레이', '네이비', '베이지', '브라운', '카키', '크림', '아이보리', '실버', '그린', '블루', '레드', '핑크',
   'black', 'white', 'grey', 'gray', 'navy', 'beige', 'brown', 'khaki', 'cream', 'ivory', 'silver', 'green', 'blue', 'red', 'pink',
   'mens', 'womens', 'unisex', 'kids', 'the', 'and', 'with', 'for', 'edition', 'version',
@@ -91,18 +94,23 @@ export function calcArbitrage(deal, kreamItem, cfg = {}) {
 
   const effectiveBuyPrice = Math.round(listedPrice * (1 - extraDiscountPct / 100));
   const kreamPrice = Math.round(kreamItem.price);
+  const matchType = kreamItem.matchType ?? 'name';
+  // 이름 매칭에서 크림가가 매입가의 2.5배를 넘으면 다른 모델(협업 등) 오매칭으로 보고 버린다.
+  if (matchType !== 'code' && kreamPrice > listedPrice * 2.5) return null;
+
   const kreamFee = Math.round(kreamPrice * (kreamFeePct / 100));
   const netProceeds = kreamPrice - kreamFee - kreamShipping;
   const expectedProfit = netProceeds - effectiveBuyPrice;
   const marginPct = effectiveBuyPrice > 0 ? Math.round((expectedProfit / effectiveBuyPrice) * 100) : 0;
-  const isProfitable = expectedProfit >= minProfit && marginPct >= minMarginPct;
+  // 품번이 완전히 일치한 경우에만 순수익 알림·배지 대상(isProfitable)으로 인정한다.
+  const isProfitable = matchType === 'code' && expectedProfit >= minProfit && marginPct >= minMarginPct;
 
   return {
     kreamId: String(kreamItem.id),
     kreamName: kreamItem.name,
     kreamUrl: `https://kream.co.kr/products/${kreamItem.id}`,
     kreamPrice,
-    matchType: kreamItem.matchType ?? 'name',
+    matchType,
     matchedCode: kreamItem.matchedCode ?? null,
     listedPrice,
     extraDiscountPct,
