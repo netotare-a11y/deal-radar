@@ -6,6 +6,7 @@ import { isDealAlertable, isReleaseAlertable } from './notify/rules.mjs';
 import { pickNewFashionAlerts, sendNtfyFashionAlerts } from './notify/ntfy.mjs';
 import { collectRuliweb } from './sources/ruliweb.mjs';
 import { collectFashionDeals } from './sources/fashionDeals.mjs';
+import { attachArbitrage, collectReverseSourcing } from './arbitrage.mjs';
 import { collectSibna } from './sources/sibna.mjs';
 import { collectSibnaKream } from './sources/sibnaKream.mjs';
 import { attachNaverRestock } from './sources/naverRestock.mjs';
@@ -77,15 +78,20 @@ async function main() {
   const watched = (item) => matchesAny(item.title, config.watchKeywords);
   const releases = sibna.data?.releases ?? previous?.releases ?? [];
   const ruliwebDeals = ruliweb.data ?? previous?.deals?.filter((item) => !item.kind) ?? [];
-  const fashionDeals = fashion.data?.deals ?? previous?.deals?.filter((item) => item.kind === 'fashion') ?? [];
+  const rawFashionDeals = fashion.data?.deals ?? previous?.deals?.filter((item) => item.kind === 'fashion' && !item.reverse) ?? [];
   if (fashion.data?.errors?.length) fashion.status.error = `일부 실패: ${fashion.data.errors.join(', ')}`;
-  const deals = [...fashionDeals, ...ruliwebDeals];
   // 날짜별 기록을 이어 가려면 실패해도 직전 기록을 유지해야 한다.
   const sibnaKreamData = sibnaKream.data ?? previous?.sibnaKream ?? null;
   const trends = loadTrends(join(ROOT, 'trend'), { sibna: sibnaKreamData, now });
   const releasesOut = releases.map((item) => ({ ...item, watched: watched(item), alert: isReleaseAlertable(item, config, now) }));
 
   const hot = hotProducts(trends);
+  // 품번·브랜드로 크림 시세 매칭 후 체감 매입가 기준 예상 순수익 계산 + 역방향 소싱 레이더
+  const reverse = await runSource('reverseSourcing', '역방향 소싱(크림→29CM)', () => collectReverseSourcing(hot, config, now));
+  const reverseDeals = reverse.data ?? previous?.deals?.filter((item) => item.reverse) ?? [];
+  const fashionWithArb = attachArbitrage(rawFashionDeals, hot, config.arbitrage);
+  const seenReverseUrl = new Set(reverseDeals.map((d) => d.url));
+  const deals = [...reverseDeals, ...fashionWithArb.filter((d) => !seenReverseUrl.has(d.url)), ...ruliwebDeals];
   const sourcing = {
     releases: recommendReleases(releasesOut, hot, now),
     products: attachRestock(recommendProducts(hot, now), releasesOut),
@@ -159,7 +165,7 @@ async function main() {
     siteName: config.siteName,
     generatedAt: now.toISOString(),
     repo: process.env.GITHUB_REPOSITORY ?? '',
-    sources: [ruliweb.status, fashion.status, sibna.status, sibnaKream.status, sibnaNews.status, shop.status, ...(naverCreds ? [naver.status] : [])],
+    sources: [ruliweb.status, fashion.status, reverse.status, sibna.status, sibnaKream.status, sibnaNews.status, shop.status, ...(naverCreds ? [naver.status] : [])],
     // alert 는 안드로이드 앱이 알림을 띄울지 판단하는 값이다.
     releases: releasesOut,
     // KREAM 소싱 알림은 앱이 이미 읽는 deals 에 실어 보내고, 사이트 핫딜 목록에서는 뺀다.

@@ -17,15 +17,42 @@ export function resolveNtfyUrl(topicOrUrl) {
   return `https://ntfy.sh/${encodeURIComponent(raw)}`;
 }
 
-/** 직전 피드에 없던 새 파격 세일 알림 대상만 고른다. */
+/** 직전 피드에 없던 새 파격 세일·차익 알림 대상만 고른다. (순수익 높은 순 → 할인율 높은 순) */
 export function pickNewFashionAlerts(deals, previousDeals = []) {
   const seen = new Set((previousDeals ?? []).map((d) => d.id));
   return (deals ?? [])
     .filter((d) => d.kind === 'fashion' && d.alert && !seen.has(d.id))
-    .sort((a, b) => (b.discountRate ?? 0) - (a.discountRate ?? 0));
+    .sort((a, b) => (b.arbitrage?.expectedProfit ?? -Infinity) - (a.arbitrage?.expectedProfit ?? -Infinity)
+      || (b.discountRate ?? 0) - (a.discountRate ?? 0));
 }
 
-/** ntfy.sh 로 파격 의류 세일 푸시 알림을 보낸다. */
+function formatDealMessage(deal) {
+  const arb = deal.arbitrage;
+  const tag = deal.reverse ? '역추적 줍줍' : deal.store;
+  if (arb?.isProfitable) {
+    const profitText = `+${arb.expectedProfit.toLocaleString('ko-KR')}원 (+${arb.marginPct}%)`;
+    const extraText = arb.extraDiscountPct > 0 ? ` → 체감 ${arb.effectiveBuyPrice.toLocaleString('ko-KR')}원 (-${arb.extraDiscountPct}%)` : '';
+    const codeText = arb.matchedCode ? ` [품번 ${arb.matchedCode}]` : '';
+    return {
+      title: `[딜레이더 순수익 ${profitText}] ${tag}`,
+      body: `${deal.name}${codeText}\n매입가: ${arb.listedPrice.toLocaleString('ko-KR')}원${extraText}\n크림 시세: ${arb.kreamPrice.toLocaleString('ko-KR')}원 → 예상 순수익 ${profitText}\n구매: ${deal.url}\n크림: ${arb.kreamUrl}`,
+      priority: 'high',
+      tags: 'moneybag,fire',
+      click: deal.url,
+    };
+  }
+  const rate = deal.discountRate ? `${deal.discountRate}% 할인` : '파격 세일';
+  const orig = deal.originalPrice ? ` (정가 ${deal.originalPrice.toLocaleString('ko-KR')}원)` : '';
+  return {
+    title: `[딜레이더] ${deal.store} ${rate}`,
+    body: `${deal.name}\n가격: ${deal.price || '상세 확인'}${orig}\n${deal.url}`,
+    priority: (deal.discountRate ?? 0) >= 60 ? 'high' : 'default',
+    tags: (deal.discountRate ?? 0) >= 60 ? 'fire,shopping_bags' : 'shopping_bags',
+    click: deal.url,
+  };
+}
+
+/** ntfy.sh 로 파격 의류 세일·차익 푸시 알림을 보낸다. */
 export async function sendNtfyFashionAlerts(alerts, { topicOrUrl, quietHours, maxIndividual = 3, ignoreQuiet = false, now = new Date(), fetchImpl = fetch } = {}) {
   const endpoint = resolveNtfyUrl(topicOrUrl);
   if (!endpoint || !alerts?.length) return { sent: 0, skipped: !endpoint ? 'no-topic' : 'no-alerts' };
@@ -48,28 +75,24 @@ export async function sendNtfyFashionAlerts(alerts, { topicOrUrl, quietHours, ma
   if (alerts.length <= maxIndividual) {
     let sent = 0;
     for (const deal of alerts) {
-      const rate = deal.discountRate ? `${deal.discountRate}% 할인` : '파격 세일';
-      const orig = deal.originalPrice ? ` (정가 ${deal.originalPrice.toLocaleString('ko-KR')}원)` : '';
-      await post({
-        title: `[딜레이더] ${deal.store} ${rate}`,
-        body: `${deal.name}\n가격: ${deal.price || '상세 확인'}${orig}\n${deal.url}`,
-        priority: (deal.discountRate ?? 0) >= 60 ? 'high' : 'default',
-        tags: (deal.discountRate ?? 0) >= 60 ? 'fire,shopping_bags' : 'shopping_bags',
-        click: deal.url,
-      });
+      await post(formatDealMessage(deal));
       sent += 1;
     }
     return { sent };
   }
 
   const top = alerts.slice(0, 6);
-  const lines = top.map((d) => `• [${d.store}${d.discountRate ? ` -${d.discountRate}%` : ''}] ${d.name} (${d.price || '확인'})`);
+  const lines = top.map((d) => {
+    const p = d.arbitrage?.isProfitable ? ` 순수익 +${d.arbitrage.expectedProfit.toLocaleString('ko-KR')}원` : '';
+    const r = d.discountRate ? ` -${d.discountRate}%` : '';
+    return `• [${d.reverse ? '역추적 ' : ''}${d.store}${r}${p}] ${d.name} (${d.price || '확인'})`;
+  });
   if (alerts.length > top.length) lines.push(`외 ${alerts.length - top.length}건 더 있음`);
   await post({
-    title: `[딜레이더] 의류 파격 세일 ${alerts.length}건`,
+    title: `[딜레이더] 의류 파격·차익 세일 ${alerts.length}건`,
     body: lines.join('\n'),
     priority: 'high',
-    tags: 'fire,shopping_bags',
+    tags: 'moneybag,fire',
     click: top[0]?.url ?? '',
   });
   return { sent: 1, bundled: alerts.length };

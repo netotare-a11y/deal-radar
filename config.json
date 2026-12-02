@@ -17,6 +17,18 @@
       "폴로", "아크테릭스", "노스페이스", "칼하트", "파타고니아", "스톤아일랜드"
     ]
   },
+  "arbitrage": {
+    "kreamFeePct": 3.0,
+    "kreamShipping": 3000,
+    "extraDiscountByStore": {
+      "무신사": 12,
+      "29CM": 5,
+      "default": 0
+    },
+    "minProfit": 20000,
+    "minMarginPct": 15,
+    "reverseLimit": 15
+  },
   "notify": {
     "releases": "all",
     "dealMinRecommend": 10,
