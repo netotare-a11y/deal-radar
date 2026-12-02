@@ -1,6 +1,10 @@
 import { kst, matchesAny } from '../lib/util.mjs';
 
 export function isDealAlertable(deal, config) {
+  if (deal.kind === 'fashion') {
+    const minRate = config.fashionDeals?.minDiscountRate ?? 50;
+    return (Number.isFinite(deal.discountRate) && deal.discountRate >= minRate) || Boolean(deal.best);
+  }
   const { dealOnBest, dealMinRecommend } = config.notify;
   return (dealOnBest && deal.best)
     || deal.recommend >= dealMinRecommend

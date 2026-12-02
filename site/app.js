@@ -141,9 +141,10 @@ function releaseRow(item, now, { showDate = false } = {}) {
 function dealRow(item) {
   const stats = [item.store, item.recommend ? `추천 ${item.recommend}` : '', item.replies ? `댓글 ${item.replies}` : '', item.postedAt ? relativeTime(item.postedAt) : '']
     .filter(Boolean).map(esc).join(' · ');
+  const disc = Number.isFinite(item.discountRate) && item.discountRate > 0 ? `<b class="up">-${esc(item.discountRate)}%</b> · ` : '';
   return `<a class="item no-num" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">
     ${thumb(item.image)}
-    <span class="main"><span class="name">${esc(item.name)}</span><span class="sub">${item.best ? '<b class="up">BEST</b> · ' : ''}${item.watched ? '<b>관심</b> · ' : ''}${stats}</span></span>
+    <span class="main"><span class="name">${esc(item.name)}</span><span class="sub">${disc}${item.best ? '<b class="up">BEST</b> · ' : ''}${item.watched ? '<b>관심</b> · ' : ''}${stats}</span></span>
     <span class="right"><span class="price">${esc(item.price ?? '')}</span></span>
   </a>`;
 }

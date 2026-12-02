@@ -30,6 +30,7 @@ jobs:
         env:
           NAVER_SEARCH_ID: ${{ secrets.NAVER_SEARCH_ID }}
           NAVER_SEARCH_SECRET: ${{ secrets.NAVER_SEARCH_SECRET }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

@@ -3,7 +3,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { matchesAny } from './lib/util.mjs';
 import { isDealAlertable, isReleaseAlertable } from './notify/rules.mjs';
+import { pickNewFashionAlerts, sendNtfyFashionAlerts } from './notify/ntfy.mjs';
 import { collectRuliweb } from './sources/ruliweb.mjs';
+import { collectFashionDeals } from './sources/fashionDeals.mjs';
 import { collectSibna } from './sources/sibna.mjs';
 import { collectSibnaKream } from './sources/sibnaKream.mjs';
 import { attachNaverRestock } from './sources/naverRestock.mjs';
@@ -59,21 +61,25 @@ async function main() {
   const now = new Date();
 
   const previous = await loadPreviousFeed(siteUrl);
-  const [ruliweb, sibna, sibnaKream, sibnaNews, shop] = await Promise.all([
+  const [ruliweb, fashion, sibna, sibnaKream, sibnaNews, shop] = await Promise.all([
     runSource('ruliweb', '루리웹 핫딜', () => collectRuliweb(now)),
+    runSource('fashionDeals', '의류 파격 세일', () => collectFashionDeals(config, now)),
     runSource('sibna', 'today 발매정보', () => collectSibna(config, now)),
     runSource('sibnaKream', 'today 크림 랭킹', () => collectSibnaKream(previous?.sibnaKream, now)),
     runSource('sibnaNews', 'today 발매뉴스', () => collectSibnaNews(previous?.sibnaNews, now)),
     runSource('shopRestock', '공홈 재입고', () => collectShopRestock(config.shopRestock?.stores ?? [], previous?.shopRestock, now)),
   ]);
 
-  if (!sibna.data && !ruliweb.data && !previous) {
+  if (!sibna.data && !ruliweb.data && !fashion.data && !previous) {
     throw new Error('모든 소스 수집에 실패했고 직전 데이터도 없습니다.');
   }
 
   const watched = (item) => matchesAny(item.title, config.watchKeywords);
   const releases = sibna.data?.releases ?? previous?.releases ?? [];
-  const deals = ruliweb.data ?? previous?.deals?.filter((item) => item.kind !== 'kream') ?? [];
+  const ruliwebDeals = ruliweb.data ?? previous?.deals?.filter((item) => !item.kind) ?? [];
+  const fashionDeals = fashion.data?.deals ?? previous?.deals?.filter((item) => item.kind === 'fashion') ?? [];
+  if (fashion.data?.errors?.length) fashion.status.error = `일부 실패: ${fashion.data.errors.join(', ')}`;
+  const deals = [...fashionDeals, ...ruliwebDeals];
   // 날짜별 기록을 이어 가려면 실패해도 직전 기록을 유지해야 한다.
   const sibnaKreamData = sibnaKream.data ?? previous?.sibnaKream ?? null;
   const trends = loadTrends(join(ROOT, 'trend'), { sibna: sibnaKreamData, now });
@@ -125,19 +131,39 @@ async function main() {
   sourcing.shopStores = shopData.stores ?? [];
   trends.sourcing = sourcing;
 
+  const dealsOut = [
+    ...deals.map((item) => ({ ...item, watched: watched(item), alert: isDealAlertable(item, config) })),
+    ...kreamAlerts(trends.kream, config.kreamAlerts),
+    ...shopAlerts(shopData.events, now),
+  ];
+
+  // 새 의류 파격 세일이 있으면 ntfy 로 푸시 알림을 보낸다. (NTFY_TOPIC 이 없으면 건너뜀)
+  const ntfyTopic = envKey('NTFY_TOPIC');
+  if (ntfyTopic) {
+    try {
+      const newFashionAlerts = pickNewFashionAlerts(dealsOut, previous?.deals ?? []);
+      const res = await sendNtfyFashionAlerts(newFashionAlerts, {
+        topicOrUrl: ntfyTopic,
+        quietHours: config.notify.quietHours,
+        maxIndividual: config.notify.maxIndividualAlerts,
+        ignoreQuiet: envKey('NTFY_IGNORE_QUIET') === '1',
+        now,
+      });
+      console.log(`[ntfy] 새 의류 파격 세일 ${newFashionAlerts.length}건 · 전송 ${res.sent}건${res.skipped ? ` (${res.skipped})` : ''}`);
+    } catch (error) {
+      console.error(`[ntfy] 전송 실패: ${error.message}`);
+    }
+  }
+
   buildSite({
     siteName: config.siteName,
     generatedAt: now.toISOString(),
     repo: process.env.GITHUB_REPOSITORY ?? '',
-    sources: [ruliweb.status, sibna.status, sibnaKream.status, sibnaNews.status, shop.status, ...(naverCreds ? [naver.status] : [])],
+    sources: [ruliweb.status, fashion.status, sibna.status, sibnaKream.status, sibnaNews.status, shop.status, ...(naverCreds ? [naver.status] : [])],
     // alert 는 안드로이드 앱이 알림을 띄울지 판단하는 값이다.
     releases: releasesOut,
     // KREAM 소싱 알림은 앱이 이미 읽는 deals 에 실어 보내고, 사이트 핫딜 목록에서는 뺀다.
-    deals: [
-      ...deals.map((item) => ({ ...item, watched: watched(item), alert: isDealAlertable(item, config) })),
-      ...kreamAlerts(trends.kream, config.kreamAlerts),
-      ...shopAlerts(shopData.events, now),
-    ],
+    deals: dealsOut,
     news: sibna.data?.news ?? previous?.news ?? [],
     trends,
     // 다음 실행이 날짜별 기록을 이어 가도록 원본을 남긴다.
